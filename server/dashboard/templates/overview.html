@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Overview — HoneyNet{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h4 class="mb-0"><i class="fa-solid fa-gauge-high me-2 text-primary"></i>Overview</h4>
+  <span id="loading-spinner" class="ms-2 text-secondary d-none">
+    <i class="fa-solid fa-rotate fa-spin"></i>
+  </span>
+  <span class="ms-auto text-secondary small">Auto-refresh every 30s</span>
+</div>
+
+<div id="dashboard-content">
+  <!-- Populated by HTMX on load -->
+  <div class="row g-3 mb-4">
+    {% for i in range(4) %}
+    <div class="col-6 col-xl-3">
+      <div class="card border-0 bg-dark-subtle placeholder-glow">
+        <div class="card-body">
+          <span class="placeholder col-6"></span>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function loadDashboard() {
+  document.getElementById("loading-spinner").classList.remove("d-none");
+  fetch("/api/v1/events/stats?period=24h")
+    .then(r => r.json())
+    .then(data => renderDashboard(data))
+    .catch(console.error)
+    .finally(() => document.getElementById("loading-spinner").classList.add("d-none"));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadDashboard();
+  setInterval(loadDashboard, 30000);
+});
+
+let timelineChart, severityChart;
+
+function renderDashboard(data) {
+  const el = id => document.getElementById(id);
+
+  document.getElementById("dashboard-content").innerHTML = `
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+      <div class="card border-primary bg-dark-subtle h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start">
+            <div class="flex-grow-1">
+              <p class="text-secondary mb-1 small text-uppercase fw-semibold">Events Today</p>
+              <h3 class="mb-0 fw-bold">${(data.events_today||0).toLocaleString()}</h3>
+            </div>
+            <i class="fa-solid fa-bolt fa-2x text-primary opacity-50"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card border-success bg-dark-subtle h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start">
+            <div class="flex-grow-1">
+              <p class="text-secondary mb-1 small text-uppercase fw-semibold">Active Nodes</p>
+              <h3 class="mb-0 fw-bold">${(data.active_nodes||0).toLocaleString()}</h3>
+            </div>
+            <i class="fa-solid fa-server fa-2x text-success opacity-50"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card border-warning bg-dark-subtle h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start">
+            <div class="flex-grow-1">
+              <p class="text-secondary mb-1 small text-uppercase fw-semibold">Unique IPs (24h)</p>
+              <h3 class="mb-0 fw-bold">${(data.unique_attacking_ips||0).toLocaleString()}</h3>
+            </div>
+            <i class="fa-solid fa-network-wired fa-2x text-warning opacity-50"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card border-danger bg-dark-subtle h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start">
+            <div class="flex-grow-1">
+              <p class="text-secondary mb-1 small text-uppercase fw-semibold">Critical Events (24h)</p>
+              <h3 class="mb-0 fw-bold">${(data.critical_events||0).toLocaleString()}</h3>
+            </div>
+            <i class="fa-solid fa-triangle-exclamation fa-2x text-danger opacity-50"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Timeline chart -->
+  <div class="row g-3 mb-4">
+    <div class="col-12">
+      <div class="card bg-dark-subtle border-0">
+        <div class="card-header bg-transparent border-secondary">
+          <i class="fa-solid fa-chart-line me-2 text-primary"></i>Events per hour (last 24h)
+        </div>
+        <div class="card-body">
+          <canvas id="timelineChart" height="80"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IP table + severity doughnut -->
+  <div class="row g-3">
+    <div class="col-12 col-lg-7">
+      <div class="card bg-dark-subtle border-0 h-100">
+        <div class="card-header bg-transparent border-secondary">
+          <i class="fa-solid fa-fire me-2 text-warning"></i>Top Source IPs
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-dark table-hover mb-0 small">
+              <thead><tr><th>#</th><th>IP Address</th><th class="text-end">Events</th></tr></thead>
+              <tbody id="topIpsTable">
+                ${(data.top_source_ips||[]).map((row,i) =>
+                  `<tr><td class="text-secondary">${i+1}</td><td><code>${row.ip}</code></td><td class="text-end">${row.count.toLocaleString()}</td></tr>`
+                ).join("") || '<tr><td colspan="3" class="text-center text-secondary py-3">No data</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-5">
+      <div class="card bg-dark-subtle border-0 h-100">
+        <div class="card-header bg-transparent border-secondary">
+          <i class="fa-solid fa-chart-pie me-2 text-info"></i>Severity Breakdown
+        </div>
+        <div class="card-body d-flex align-items-center justify-content-center">
+          <canvas id="severityChart" style="max-height:260px;"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+  `;
+
+  // Timeline chart
+  const hourlyLabels = (data.hourly_timeline||[]).map(h => h.hour ? h.hour.substring(11,16) : "");
+  const hourlyData   = (data.hourly_timeline||[]).map(h => h.count);
+  if (timelineChart) timelineChart.destroy();
+  const tCtx = document.getElementById("timelineChart");
+  if (tCtx) {
+    timelineChart = new Chart(tCtx, {
+      type: "line",
+      data: {
+        labels: hourlyLabels,
+        datasets: [{
+          label: "Events",
+          data: hourlyData,
+          borderColor: "#0d6efd",
+          backgroundColor: "rgba(13,110,253,0.15)",
+          fill: true,
+          tension: 0.4,
+          pointRadius: 3,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#adb5bd" }, grid: { color: "rgba(255,255,255,0.05)" } },
+          y: { ticks: { color: "#adb5bd" }, grid: { color: "rgba(255,255,255,0.05)" }, beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  // Severity doughnut
+  const sevColors = { LOW: "#198754", MEDIUM: "#ffc107", HIGH: "#fd7e14", CRITICAL: "#dc3545" };
+  const sevLabels = Object.keys(data.by_severity||{});
+  const sevData   = sevLabels.map(k => data.by_severity[k]);
+  const sevColors2 = sevLabels.map(k => sevColors[k] || "#6c757d");
+  if (severityChart) severityChart.destroy();
+  const sCtx = document.getElementById("severityChart");
+  if (sCtx && sevLabels.length) {
+    severityChart = new Chart(sCtx, {
+      type: "doughnut",
+      data: {
+        labels: sevLabels,
+        datasets: [{ data: sevData, backgroundColor: sevColors2, borderWidth: 2, borderColor: "#212529" }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { position: "bottom", labels: { color: "#adb5bd", padding: 12 } }
+        }
+      }
+    });
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}Nodes — HoneyNet{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <h4 class="mb-0"><i class="fa-solid fa-server me-2 text-success"></i>Node Management</h4>
+  <div class="ms-auto d-flex gap-2">
+    <a href="/api/v1/ca/root.crt" class="btn btn-sm btn-outline-secondary" download>
+      <i class="fa-solid fa-certificate me-1"></i>Download CA Cert
+    </a>
+    <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#tokenModal">
+      <i class="fa-solid fa-key me-1"></i>New Registration Token
+    </button>
+  </div>
+</div>
+
+<!-- Nodes grid -->
+<div id="nodesGrid" class="row g-3 mb-5">
+  <div class="col-12 text-center text-secondary py-4">
+    <i class="fa-solid fa-rotate fa-spin me-2"></i>Loading nodes…
+  </div>
+</div>
+
+<!-- Registration Tokens section -->
+<h5 class="mb-3 text-secondary"><i class="fa-solid fa-key me-2"></i>Registration Tokens</h5>
+<div id="tokensTable" class="mb-4">
+  <div class="text-center text-secondary py-3">
+    <i class="fa-solid fa-rotate fa-spin me-2"></i>Loading tokens…
+  </div>
+</div>
+
+<!-- ── Generate Registration Token Modal ─────────────────────────────────── -->
+<div class="modal fade" id="tokenModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content bg-dark border-secondary">
+      <div class="modal-header border-secondary">
+        <h5 class="modal-title"><i class="fa-solid fa-key me-2 text-success"></i>New Registration Token</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="tokenForm">
+          <div class="mb-3">
+            <label class="form-label">Label <span class="text-secondary small">(optional)</span></label>
+            <input type="text" id="tokenLabel" class="form-control bg-dark text-white border-secondary"
+                   placeholder="e.g. paris-telnet-01" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Expires in (hours)</label>
+            <input type="number" id="tokenTTL" class="form-control bg-dark text-white border-secondary"
+                   value="24" min="1" max="720" />
+          </div>
+        </div>
+        <div id="tokenResult" class="d-none">
+          <div class="alert alert-warning py-2 mb-3">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+            Copy this token now — it will <strong>not</strong> be shown again.
+          </div>
+          <label class="form-label small fw-semibold">Registration Token</label>
+          <div class="position-relative">
+            <input type="text" class="form-control bg-black text-success font-monospace border-secondary"
+                   readonly id="tokenValue" />
+            <button class="btn btn-sm btn-secondary position-absolute top-0 end-0 m-1"
+                    onclick="copyTokenValue()">
+              <i class="fa-solid fa-copy" id="copyIcon"></i>
+            </button>
+          </div>
+          <p class="small text-secondary mt-2 mb-0">
+            Set <code>SERVER_API_KEY=&lt;token&gt;</code> in the node's <code>.env</code> file,
+            then start the node. The token is consumed on first successful registration.
+          </p>
+        </div>
+        <div id="tokenError" class="d-none alert alert-danger py-2"></div>
+      </div>
+      <div class="modal-footer border-secondary">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-success" id="tokenGenerateBtn" onclick="generateToken()">
+          <i class="fa-solid fa-plus me-1"></i>Generate
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Revoke Confirm Modal ──────────────────────────────────────────────── -->
+<div class="modal fade" id="revokeModal" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <div class="modal-content bg-dark border-danger">
+      <div class="modal-header border-danger">
+        <h5 class="modal-title text-danger"><i class="fa-solid fa-ban me-2"></i>Revoke Node</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">Revoke <strong id="revokeNodeName"></strong>? This cannot be undone.</p>
+      </div>
+      <div class="modal-footer border-danger">
+        <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger btn-sm" id="revokeConfirmBtn">Revoke</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const protoIcons = {
+  SSH:"fa-terminal", HTTP:"fa-globe", FTP:"fa-folder-open", DNS:"fa-at",
+  SMTP:"fa-envelope", TELNET:"fa-keyboard", RDP:"fa-desktop", CUSTOM:"fa-puzzle-piece"
+};
+const statusColors = { ACTIVE:"success", PENDING:"warning", REVOKED:"danger" };
+
+// ── Nodes ──────────────────────────────────────────────────────────────────
+
+function loadNodes() {
+  fetch("/api/v1/nodes")
+    .then(r => r.json())
+    .then(nodes => renderNodes(nodes))
+    .catch(console.error);
+}
+
+function renderNodes(nodes) {
+  const grid = document.getElementById("nodesGrid");
+  if (!nodes.length) {
+    grid.innerHTML = `<div class="col-12 text-center text-secondary py-5">
+      <i class="fa-solid fa-server fa-3x mb-3 opacity-25"></i>
+      <p>No nodes registered yet. Generate a <strong>Registration Token</strong> and use it on a node.</p>
+    </div>`;
+    return;
+  }
+
+  grid.innerHTML = nodes.map(n => `
+    <div class="col-12 col-sm-6 col-xl-4">
+      <div class="card bg-dark-subtle border-${statusColors[n.status]||'secondary'} h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start mb-2">
+            <i class="fa-solid ${protoIcons[n.protocol]||'fa-question'} fa-2x text-secondary me-3 mt-1"></i>
+            <div class="flex-grow-1 overflow-hidden">
+              <h6 class="mb-0 text-truncate fw-semibold" title="${n.name}">${n.name}</h6>
+              <small class="text-secondary">${n.protocol}</small>
+            </div>
+            <span class="badge bg-${statusColors[n.status]||'secondary'} ms-2">${n.status}</span>
+          </div>
+          <ul class="list-unstyled small text-secondary mb-3">
+            <li><i class="fa-solid fa-network-wired me-2 fa-fw"></i><code>${n.ip_address}</code></li>
+            <li><i class="fa-solid fa-bolt me-2 fa-fw"></i>${(n.event_count||0).toLocaleString()} events</li>
+            <li><i class="fa-solid fa-clock me-2 fa-fw"></i>Last seen: ${n.last_seen_at ? n.last_seen_at.replace("T"," ").substring(0,19) : "never"}</li>
+            ${n.cert_serial ? `<li><i class="fa-solid fa-certificate me-2 fa-fw"></i>Cert #${n.cert_serial}</li>` : ""}
+          </ul>
+          ${n.status === "PENDING" ? `
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-success flex-grow-1"
+                    onclick="approveNode('${n.id}','${n.name}')">
+              <i class="fa-solid fa-check me-1"></i>Approve
+            </button>
+            <button class="btn btn-sm btn-outline-danger"
+                    onclick="confirmRevoke('${n.id}','${n.name}')" title="Reject">
+              <i class="fa-solid fa-ban"></i>
+            </button>
+          </div>` :
+          n.status === "ACTIVE" ? `
+          <button class="btn btn-sm btn-outline-danger w-100"
+                  onclick="confirmRevoke('${n.id}','${n.name}')">
+            <i class="fa-solid fa-ban me-1"></i>Revoke
+          </button>` : `<p class="text-center text-danger small mb-0"><i class="fa-solid fa-ban me-1"></i>Revoked</p>`}
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+async function approveNode(nodeId, nodeName) {
+  const resp = await fetch(`/api/v1/nodes/${nodeId}/approve`, { method: "POST" });
+  if (resp.ok) {
+    loadNodes();
+  } else {
+    const data = await resp.json().catch(() => ({}));
+    alert(`Approval failed: ${data.detail || resp.status}`);
+  }
+}
+
+let pendingRevokeId = null;
+function confirmRevoke(nodeId, nodeName) {
+  pendingRevokeId = nodeId;
+  document.getElementById("revokeNodeName").textContent = nodeName;
+  new bootstrap.Modal(document.getElementById("revokeModal")).show();
+}
+
+document.getElementById("revokeConfirmBtn").addEventListener("click", async () => {
+  if (!pendingRevokeId) return;
+  const modal = bootstrap.Modal.getInstance(document.getElementById("revokeModal"));
+  await fetch(`/api/v1/nodes/${pendingRevokeId}`, { method: "DELETE" });
+  modal.hide();
+  loadNodes();
+});
+
+// ── Registration Tokens ────────────────────────────────────────────────────
+
+function loadTokens() {
+  fetch("/api/v1/reg-tokens")
+    .then(r => r.json())
+    .then(tokens => renderTokens(tokens))
+    .catch(console.error);
+}
+
+function renderTokens(tokens) {
+  const el = document.getElementById("tokensTable");
+  if (!tokens.length) {
+    el.innerHTML = `<p class="text-secondary small">No tokens yet. Click <strong>New Registration Token</strong> to create one.</p>`;
+    return;
+  }
+
+  const now = new Date();
+  const rows = tokens.map(t => {
+    const expires = new Date(t.expires_at);
+    const expired = expires < now;
+    const used    = !!t.used_at;
+    let badge, info;
+    if (used) {
+      badge = `<span class="badge bg-secondary">Used</span>`;
+      info  = `Used by node <code>${t.used_by_node_id||"?"}</code>`;
+    } else if (expired) {
+      badge = `<span class="badge bg-danger">Expired</span>`;
+      info  = `Expired ${expires.toLocaleString()}`;
+    } else {
+      badge = `<span class="badge bg-success">Active</span>`;
+      info  = `Expires ${expires.toLocaleString()}`;
+    }
+    const deleteBtn = (!used && !expired)
+      ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteToken('${t.id}')">
+           <i class="fa-solid fa-trash"></i>
+         </button>`
+      : "";
+    return `<tr>
+      <td>${t.label || '<span class="text-secondary">—</span>'}</td>
+      <td>${badge}</td>
+      <td class="small text-secondary">${info}</td>
+      <td class="text-end">${deleteBtn}</td>
+    </tr>`;
+  }).join("");
+
+  el.innerHTML = `
+    <table class="table table-dark table-sm table-hover align-middle">
+      <thead class="text-secondary">
+        <tr>
+          <th>Label</th><th>Status</th><th>Info</th><th></th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+async function generateToken() {
+  const btn   = document.getElementById("tokenGenerateBtn");
+  const label = document.getElementById("tokenLabel").value.trim() || null;
+  const ttl   = parseInt(document.getElementById("tokenTTL").value) || 24;
+
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i>Generating…';
+  document.getElementById("tokenError").className = "d-none";
+
+  try {
+    const resp = await fetch("/api/v1/reg-tokens", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ label, ttl_hours: ttl }),
+    });
+    const json = await resp.json();
+
+    if (!resp.ok) {
+      document.getElementById("tokenError").textContent = json.detail || "Error";
+      document.getElementById("tokenError").className = "alert alert-danger py-2";
+      return;
+    }
+
+    document.getElementById("tokenValue").value = json.token;
+    document.getElementById("tokenForm").classList.add("d-none");
+    document.getElementById("tokenResult").classList.remove("d-none");
+    btn.classList.add("d-none");
+    loadTokens();
+  } catch(e) {
+    document.getElementById("tokenError").textContent = "Network error: " + e.message;
+    document.getElementById("tokenError").className = "alert alert-danger py-2";
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-plus me-1"></i>Generate';
+  }
+}
+
+function copyTokenValue() {
+  const val = document.getElementById("tokenValue").value;
+  navigator.clipboard.writeText(val).then(() => {
+    document.getElementById("copyIcon").className = "fa-solid fa-check text-success";
+    setTimeout(() => document.getElementById("copyIcon").className = "fa-solid fa-copy", 1500);
+  });
+}
+
+async function deleteToken(tokenId) {
+  if (!confirm("Delete this unused registration token?")) return;
+  const resp = await fetch(`/api/v1/reg-tokens/${tokenId}`, { method: "DELETE" });
+  if (resp.ok || resp.status === 204) {
+    loadTokens();
+  } else {
+    const d = await resp.json().catch(() => ({}));
+    alert("Delete failed: " + (d.detail || resp.status));
+  }
+}
+
+// Reset token modal on close
+document.getElementById("tokenModal").addEventListener("hidden.bs.modal", () => {
+  document.getElementById("tokenLabel").value = "";
+  document.getElementById("tokenTTL").value = "24";
+  document.getElementById("tokenForm").classList.remove("d-none");
+  document.getElementById("tokenResult").className = "d-none";
+  document.getElementById("tokenError").className = "d-none";
+  document.getElementById("tokenGenerateBtn").classList.remove("d-none");
+});
+
+loadNodes();
+loadTokens();
+</script>
+{% endblock %}

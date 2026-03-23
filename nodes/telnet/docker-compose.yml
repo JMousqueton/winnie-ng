@@ -1,0 +1,46 @@
+services:
+  telnet-node:
+    build: .
+    image: winnie-telnet-node:latest
+    container_name: telnet-node-01
+    restart: unless-stopped
+
+    ports:
+      - "${TELNET_PORT:-2323}:2323"
+
+    volumes:
+      # Persist certs across restarts (populated on first run)
+      - telnet-data:/app/data
+
+    environment:
+      # Node identity
+      NODE_NAME:  ${NODE_NAME:-telnet-node-01}
+      NODE_IP:    ${NODE_IP:-127.0.0.1}
+
+      # Telnet listener
+      TELNET_HOST: 0.0.0.0
+      TELNET_PORT: 2323
+
+      # Persona: busybox | cisco | generic
+      PERSONA: ${PERSONA:-busybox}
+
+      # Central server
+      SERVER_URL:  ${SERVER_URL:-http://host.docker.internal:8000}
+      NODE_REG:    ${NODE_REG:-}
+      GRPC_HOST:   ${GRPC_HOST:-host.docker.internal}
+      GRPC_PORT:   ${GRPC_PORT:-50051}
+
+      # Cert paths (inside the container volume)
+      CA_CERT_PATH:   /app/data/ca.crt
+      NODE_CERT_PATH: /app/data/node.crt
+      NODE_KEY_PATH:  /app/data/node.key
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+    # Reach the host-side server on Linux where host.docker.internal isn't set
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  telnet-data:

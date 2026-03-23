@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+{% block title %}Events — HoneyNet{% endblock %}
+
+{% block extra_head %}
+<style>
+  .json-key    { color: #79c0ff; }
+  .json-str    { color: #a5d6ff; }
+  .json-num    { color: #f2cc60; }
+  .json-bool   { color: #ff7b72; }
+  .json-null   { color: #8b949e; }
+  .json-cred   { color: #ffa657; font-weight: 600; }  /* highlight cred values */
+</style>
+{% endblock %}
+
+{% block content %}
+<h4 class="mb-3"><i class="fa-solid fa-bolt me-2 text-warning"></i>Event Explorer</h4>
+
+<!-- Filter bar -->
+<form id="filterForm" class="row g-2 mb-3 align-items-end">
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">Protocol</label>
+    <select name="protocol" class="form-select form-select-sm bg-dark text-white border-secondary">
+      <option value="">All</option>
+      <option>SSH</option><option>HTTP</option><option>FTP</option>
+      <option>DNS</option><option>SMTP</option><option>TELNET</option>
+      <option>RDP</option><option>CUSTOM</option>
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">Severity</label>
+    <select name="severity" class="form-select form-select-sm bg-dark text-white border-secondary">
+      <option value="">All</option>
+      <option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option>
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">Event Type</label>
+    <select name="event_type" class="form-select form-select-sm bg-dark text-white border-secondary">
+      <option value="">All</option>
+      <option>CONNECTION</option><option>AUTH_ATTEMPT</option><option>PAYLOAD</option>
+      <option>SCAN</option><option>EXPLOIT</option>
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">Source IP</label>
+    <input type="text" name="source_ip" class="form-control form-control-sm bg-dark text-white border-secondary"
+           placeholder="e.g. 1.2.3.4" />
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">From</label>
+    <input type="datetime-local" name="date_from" class="form-control form-control-sm bg-dark text-white border-secondary" />
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small text-secondary mb-1">To</label>
+    <input type="datetime-local" name="date_to" class="form-control form-control-sm bg-dark text-white border-secondary" />
+  </div>
+</form>
+
+<div class="d-flex align-items-center mb-2">
+  <span id="events-spinner" class="text-secondary me-2 d-none">
+    <i class="fa-solid fa-rotate fa-spin"></i>
+  </span>
+</div>
+
+<!-- Table -->
+<div class="table-responsive">
+  <table class="table table-dark table-hover small align-middle">
+    <thead class="table-dark sticky-top">
+      <tr>
+        <th>Timestamp</th>
+        <th>Node</th>
+        <th>Protocol</th>
+        <th>Source IP</th>
+        <th>Dest Port</th>
+        <th>Type</th>
+        <th>Severity</th>
+        <th>Tags</th>
+      </tr>
+    </thead>
+    <tbody id="eventsTable">
+      <tr>
+        <td colspan="8" class="text-center text-secondary py-4">
+          <i class="fa-solid fa-rotate fa-spin me-2"></i>Loading events…
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- Pagination -->
+<div id="paginationArea" class="d-flex justify-content-between align-items-center mt-2"></div>
+
+<!-- ── Event detail modal ────────────────────────────────────────────────── -->
+<div class="modal fade" id="eventModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content bg-dark border-secondary">
+
+      <div class="modal-header border-secondary py-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span id="modal-event-type" class="badge bg-secondary fs-6"></span>
+          <span id="modal-severity"   class="badge fs-6"></span>
+          <code  id="modal-source-ip" class="text-info small"></code>
+          <span  id="modal-timestamp" class="text-secondary small"></span>
+        </div>
+        <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body p-3">
+
+        <!-- Meta row -->
+        <div class="row g-2 mb-3 small">
+          <div class="col-6 col-md-3">
+            <div class="text-secondary mb-1">Node</div>
+            <div id="modal-node" class="fw-semibold"></div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-secondary mb-1">Protocol</div>
+            <div id="modal-protocol"></div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-secondary mb-1">Source</div>
+            <div id="modal-source"></div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="text-secondary mb-1">Dest Port</div>
+            <div id="modal-dest-port"></div>
+          </div>
+        </div>
+
+        <!-- Tags -->
+        <div id="modal-tags-row" class="mb-3"></div>
+
+        <!-- Geo (if present) -->
+        <div id="modal-geo-section" class="d-none mb-3">
+          <div class="text-secondary small mb-1">
+            <i class="fa-solid fa-earth-americas me-1"></i>Geo
+          </div>
+          <pre id="modal-geo" class="bg-black rounded p-2 small mb-0" style="max-height:120px;overflow:auto"></pre>
+        </div>
+
+        <!-- Raw Payload -->
+        <div class="mb-3">
+          <div class="d-flex align-items-center justify-content-between mb-1">
+            <span class="text-secondary small">
+              <i class="fa-solid fa-code me-1"></i>Raw Payload
+            </span>
+            <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="copyPayload()" title="Copy">
+              <i class="fa-solid fa-copy fa-xs"></i>
+            </button>
+          </div>
+          <pre id="modal-payload"
+               class="bg-black rounded p-3 mb-0 font-monospace"
+               style="font-size:.82rem;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all;">(empty)</pre>
+        </div>
+
+        <!-- Extra -->
+        <div id="modal-extra-section" class="d-none">
+          <div class="text-secondary small mb-1">
+            <i class="fa-solid fa-ellipsis me-1"></i>Extra
+          </div>
+          <pre id="modal-extra" class="bg-black rounded p-2 small mb-0" style="max-height:120px;overflow:auto"></pre>
+        </div>
+
+      </div>
+
+      <div class="modal-footer border-secondary py-2">
+        <code class="text-secondary small me-auto" id="modal-id"></code>
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const nodeMap = {};
+fetch("/api/v1/nodes").then(r=>r.json()).then(nodes => {
+  nodes.forEach(n => nodeMap[n.id] = n.name);
+});
+
+let currentPage = 1;
+const pageSize  = 50;
+
+// ── Table rendering ────────────────────────────────────────────────────────
+function loadEvents(page = 1) {
+  currentPage = page;
+  const form   = document.getElementById("filterForm");
+  const params = new URLSearchParams(new FormData(form));
+  params.set("page", page);
+  params.set("page_size", pageSize);
+  for (const [k, v] of [...params.entries()]) { if (!v) params.delete(k); }
+
+  document.getElementById("events-spinner").classList.remove("d-none");
+  fetch(`/api/v1/events?${params}`)
+    .then(r => r.json())
+    .then(data => renderEvents(data))
+    .catch(console.error)
+    .finally(() => document.getElementById("events-spinner").classList.add("d-none"));
+}
+
+function renderEvents(data) {
+  const tbody = document.getElementById("eventsTable");
+  const sevClass = { LOW:"severity-LOW", MEDIUM:"severity-MEDIUM", HIGH:"severity-HIGH", CRITICAL:"severity-CRITICAL" };
+
+  if (!data.items || data.items.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center text-secondary py-4">No events found</td></tr>`;
+    document.getElementById("paginationArea").innerHTML = "";
+    return;
+  }
+
+  tbody.innerHTML = data.items.map(e => `
+    <tr role="button" onclick="showDetail('${e.id}')" style="cursor:pointer" title="Click for detail">
+      <td class="text-secondary">${e.timestamp ? e.timestamp.replace("T"," ").substring(0,19) : "-"}</td>
+      <td>${nodeMap[e.node_id] || e.node_id.substring(0,8)}</td>
+      <td><span class="badge bg-secondary">${e.protocol}</span></td>
+      <td><code class="text-info">${e.source_ip}</code></td>
+      <td>${e.destination_port}</td>
+      <td>${e.event_type}</td>
+      <td><span class="badge ${sevClass[e.severity]||'bg-secondary'}">${e.severity}</span></td>
+      <td>${(e.tags||[]).map(t=>`<span class="badge bg-dark border border-secondary me-1">${t}</span>`).join("")}</td>
+    </tr>
+  `).join("");
+
+  const totalPages = Math.ceil(data.total / pageSize);
+  let pages = "";
+  for (let p = Math.max(1, currentPage-2); p <= Math.min(totalPages, currentPage+2); p++) {
+    pages += `<li class="page-item ${p===currentPage?'active':''}">
+      <a class="page-link bg-dark border-secondary text-white" href="#" onclick="loadEvents(${p});return false">${p}</a>
+    </li>`;
+  }
+  document.getElementById("paginationArea").innerHTML = `
+    <small class="text-secondary">${data.total.toLocaleString()} events</small>
+    <nav><ul class="pagination pagination-sm mb-0">
+      <li class="page-item ${currentPage<=1?'disabled':''}">
+        <a class="page-link bg-dark border-secondary text-white" href="#" onclick="loadEvents(${currentPage-1});return false">‹</a>
+      </li>
+      ${pages}
+      <li class="page-item ${currentPage>=totalPages?'disabled':''}">
+        <a class="page-link bg-dark border-secondary text-white" href="#" onclick="loadEvents(${currentPage+1});return false">›</a>
+      </li>
+    </ul></nav>
+  `;
+}
+
+// ── Event detail modal ─────────────────────────────────────────────────────
+const sevClass  = { LOW:"severity-LOW", MEDIUM:"severity-MEDIUM", HIGH:"severity-HIGH", CRITICAL:"severity-CRITICAL" };
+const sevColor  = { LOW:"success", MEDIUM:"warning", HIGH:"orange", CRITICAL:"danger" };
+let   _rawPayload = "";
+
+function showDetail(eventId) {
+  fetch(`/api/v1/events/${eventId}`)
+    .then(r => r.json())
+    .then(e => {
+      // Header
+      document.getElementById("modal-event-type").textContent  = e.event_type;
+      const sevBadge = document.getElementById("modal-severity");
+      sevBadge.className = `badge fs-6 ${sevClass[e.severity]||'bg-secondary'}`;
+      sevBadge.textContent = e.severity;
+      document.getElementById("modal-source-ip").textContent   = e.source_ip;
+      document.getElementById("modal-timestamp").textContent   = e.timestamp ? e.timestamp.replace("T"," ").substring(0,19) : "";
+
+      // Meta
+      document.getElementById("modal-node").textContent        = nodeMap[e.node_id] || e.node_id;
+      document.getElementById("modal-protocol").innerHTML      = `<span class="badge bg-secondary">${e.protocol}</span>`;
+      document.getElementById("modal-source").innerHTML        = `<code class="text-info">${e.source_ip}:${e.source_port}</code>`;
+      document.getElementById("modal-dest-port").textContent   = e.destination_port;
+      document.getElementById("modal-id").textContent          = e.id;
+
+      // Tags
+      const tagsHtml = (e.tags||[]).map(t => `<span class="badge bg-dark border border-secondary me-1">${t}</span>`).join("");
+      document.getElementById("modal-tags-row").innerHTML = tagsHtml || "";
+
+      // Geo
+      const geoSec = document.getElementById("modal-geo-section");
+      if (e.geo && Object.keys(e.geo).length) {
+        document.getElementById("modal-geo").innerHTML = syntaxHighlight(e.geo);
+        geoSec.classList.remove("d-none");
+      } else {
+        geoSec.classList.add("d-none");
+      }
+
+      // Raw payload — try to parse as JSON for pretty display
+      _rawPayload = e.raw_payload || "";
+      const payloadEl = document.getElementById("modal-payload");
+      if (_rawPayload) {
+        try {
+          const parsed = JSON.parse(_rawPayload);
+          payloadEl.innerHTML = syntaxHighlight(parsed, /* credKeys */ ["username","password","user","pass","passwd","login","pwd"]);
+        } catch {
+          payloadEl.textContent = _rawPayload;
+        }
+      } else {
+        payloadEl.innerHTML = `<span class="text-secondary fst-italic">(empty)</span>`;
+      }
+
+      // Extra
+      const extraSec = document.getElementById("modal-extra-section");
+      if (e.extra && Object.keys(e.extra).length) {
+        document.getElementById("modal-extra").innerHTML = syntaxHighlight(e.extra);
+        extraSec.classList.remove("d-none");
+      } else {
+        extraSec.classList.add("d-none");
+      }
+
+      new bootstrap.Modal(document.getElementById("eventModal")).show();
+    })
+    .catch(console.error);
+}
+
+function copyPayload() {
+  navigator.clipboard.writeText(_rawPayload).then(() => {
+    const btn = document.querySelector("#eventModal .btn-outline-secondary");
+    btn.innerHTML = '<i class="fa-solid fa-check text-success fa-xs"></i>';
+    setTimeout(() => btn.innerHTML = '<i class="fa-solid fa-copy fa-xs"></i>', 1500);
+  });
+}
+
+// ── JSON syntax highlighter ────────────────────────────────────────────────
+function syntaxHighlight(obj, credKeys = []) {
+  const credSet = new Set((credKeys || []).map(k => k.toLowerCase()));
+  let lastKey = "";
+
+  function escape(s) {
+    return String(s)
+      .replace(/&/g,"&amp;")
+      .replace(/</g,"&lt;")
+      .replace(/>/g,"&gt;");
+  }
+
+  function walk(val, indent) {
+    const pad = "  ".repeat(indent);
+    const padIn = "  ".repeat(indent + 1);
+
+    if (val === null)            return `<span class="json-null">null</span>`;
+    if (typeof val === "boolean") return `<span class="json-bool">${val}</span>`;
+    if (typeof val === "number")  return `<span class="json-num">${val}</span>`;
+
+    if (typeof val === "string") {
+      const isCred = credSet.has(lastKey.toLowerCase());
+      const cls = isCred ? "json-cred" : "json-str";
+      return `<span class="${cls}">"${escape(val)}"</span>`;
+    }
+
+    if (Array.isArray(val)) {
+      if (val.length === 0) return "[]";
+      const items = val.map(v => `${padIn}${walk(v, indent+1)}`).join(",\n");
+      return `[\n${items}\n${pad}]`;
+    }
+
+    if (typeof val === "object") {
+      const keys = Object.keys(val);
+      if (keys.length === 0) return "{}";
+      const items = keys.map(k => {
+        lastKey = k;
+        const v = walk(val[k], indent+1);
+        return `${padIn}<span class="json-key">"${escape(k)}"</span>: ${v}`;
+      }).join(",\n");
+      return `{\n${items}\n${pad}}`;
+    }
+
+    return escape(String(val));
+  }
+
+  return walk(obj, 0);
+}
+
+// ── Filter form ────────────────────────────────────────────────────────────
+document.getElementById("filterForm").addEventListener("submit", e => { e.preventDefault(); loadEvents(1); });
+document.getElementById("filterForm").addEventListener("change", () => loadEvents(1));
+
+loadEvents(1);
+</script>
+{% endblock %}

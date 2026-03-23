@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block title %}HoneyNet — MFA Setup{% endblock %}
+
+{% block extra_head %}
+<!-- QR code renderer -->
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+{% endblock %}
+
+{% block content %}
+<h4 class="mb-4"><i class="fa-solid fa-shield-halved text-warning me-2"></i>MFA Setup</h4>
+
+{% if not mfa_enabled %}
+<div class="alert alert-warning">
+  <i class="fa-solid fa-triangle-exclamation me-2"></i>
+  <strong>MFA is not configured.</strong> Set <code>TOTP_SECRET</code> in your <code>.env</code> to enable it.
+  <hr class="my-2">
+  Generate a secret key and add it to your <code>.env</code>:
+  <pre class="bg-dark p-2 rounded mt-2 mb-0"><code>python -c "import pyotp; print(pyotp.random_base32())"</code></pre>
+  Then restart the server and revisit this page.
+</div>
+
+{% else %}
+<div class="row g-4">
+
+  <!-- QR code -->
+  <div class="col-md-5">
+    <div class="card bg-dark border-secondary h-100">
+      <div class="card-body text-center py-4">
+        <p class="text-secondary small mb-3">Scan with your authenticator app</p>
+        <div id="qrcode" class="d-inline-block bg-white p-2 rounded"></div>
+        <p class="text-secondary small mt-3 mb-0">
+          Works with Google Authenticator, Authy, 1Password, and any TOTP app.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual entry -->
+  <div class="col-md-7">
+    <div class="card bg-dark border-secondary h-100">
+      <div class="card-body">
+        <h6 class="text-secondary mb-3">Manual entry</h6>
+        <p class="small text-secondary">If you can't scan the QR code, enter these details manually:</p>
+        <dl class="row small">
+          <dt class="col-sm-4 text-secondary">Account</dt>
+          <dd class="col-sm-8 font-monospace text-white">HoneyNet</dd>
+          <dt class="col-sm-4 text-secondary">Secret key</dt>
+          <dd class="col-sm-8">
+            <code class="text-warning user-select-all">{{ totp_secret }}</code>
+          </dd>
+          <dt class="col-sm-4 text-secondary">Type</dt>
+          <dd class="col-sm-8 text-white">Time-based (TOTP)</dd>
+          <dt class="col-sm-4 text-secondary">Digits</dt>
+          <dd class="col-sm-8 text-white">6</dd>
+          <dt class="col-sm-4 text-secondary">Interval</dt>
+          <dd class="col-sm-8 text-white">30 seconds</dd>
+        </dl>
+
+        <hr class="border-secondary">
+        <h6 class="text-secondary mb-2">Test your setup</h6>
+        <form id="test-form" class="d-flex gap-2">
+          <input type="text" class="form-control form-control-sm bg-dark border-secondary text-white"
+                 id="test-code" inputmode="numeric" pattern="\d{6}" maxlength="6"
+                 placeholder="Enter 6-digit code" />
+          <button type="submit" class="btn btn-sm btn-outline-warning text-nowrap">Verify</button>
+        </form>
+        <div id="test-result" class="mt-2 small"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if mfa_enabled %}
+<script>
+  // Render QR code
+  new QRCode(document.getElementById('qrcode'), {
+    text: {{ provisioning_uri | tojson }},
+    width: 200,
+    height: 200,
+    colorDark: '#000000',
+    colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.M,
+  });
+
+  // Test TOTP code via API
+  document.getElementById('test-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const code = document.getElementById('test-code').value.trim();
+    const result = document.getElementById('test-result');
+    try {
+      const resp = await fetch('/api/v1/auth/verify-totp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      if (resp.ok) {
+        result.innerHTML = '<span class="text-success"><i class="fa-solid fa-check me-1"></i>Code is valid — MFA is working correctly.</span>';
+      } else {
+        result.innerHTML = '<span class="text-danger"><i class="fa-solid fa-xmark me-1"></i>Invalid code — check your clock sync or secret.</span>';
+      }
+    } catch {
+      result.innerHTML = '<span class="text-warning">Could not reach verify endpoint.</span>';
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

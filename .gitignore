@@ -1,0 +1,70 @@
+# =============================================================================
+# HoneyNet — .gitignore
+# =============================================================================
+
+# --- Secrets & environment ---
+.env
+.env.local
+.env.production
+
+# --- CA / TLS artifacts (generated at runtime, contain private keys) ---
+data/
+nodes/telnet/data/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+pip-wheel-metadata/
+
+# --- Virtual environments ---
+venv/
+.venv/
+env/
+ENV/
+
+# --- gRPC generated stubs (regenerate with: make gen-proto) ---
+server/grpc/honeypot_pb2.py
+server/grpc/honeypot_pb2_grpc.py
+nodes/telnet/proto/honeypot_pb2.py
+nodes/telnet/proto/honeypot_pb2_grpc.py
+
+# --- Database ---
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# --- Logs ---
+*.log
+logs/
+
+# --- macOS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# --- Editors ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- Testing ---
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# --- Type checking ---
+.mypy_cache/
+.pytype/

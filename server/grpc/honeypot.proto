@@ -1,0 +1,33 @@
+syntax = "proto3";
+package honeypot;
+
+// Single honeypot event
+message Event {
+  string          node_id          = 1;  // UUID of the registered node
+  string          timestamp        = 2;  // ISO-8601 UTC
+  string          protocol         = 3;  // SSH | HTTP | FTP | DNS | SMTP | TELNET | RDP | CUSTOM
+  string          source_ip        = 4;
+  int32           source_port      = 5;
+  int32           destination_port = 6;
+  string          event_type       = 7;  // CONNECTION | AUTH_ATTEMPT | PAYLOAD | SCAN | EXPLOIT
+  string          raw_payload      = 8;  // JSON string or base64 blob
+  string          severity         = 9;  // LOW | MEDIUM | HIGH | CRITICAL
+  repeated string tags             = 10; // IOC labels
+  string          extra            = 11; // Free-form JSON metadata
+}
+
+message EventBatch {
+  repeated Event events = 1;
+}
+
+message IngestResponse {
+  bool   success  = 1;
+  int32  accepted = 2; // Events written to DB
+  int32  rejected = 3; // Validation failures
+  string message  = 4; // Error detail if any rejection
+}
+
+service HoneypotService {
+  rpc SendEvent (Event)      returns (IngestResponse);
+  rpc SendBatch (EventBatch) returns (IngestResponse);
+}
