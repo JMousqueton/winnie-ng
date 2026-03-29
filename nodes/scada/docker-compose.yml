@@ -1,0 +1,48 @@
+services:
+  scada-node:
+    build: .
+    image: winnie-scada-node:latest
+    container_name: scada-node-01
+    restart: unless-stopped
+
+    ports:
+      - "${MODBUS_PORT:-502}:502"
+      - "${DNP3_PORT:-20000}:20000"
+      - "${BACNET_PORT:-47808}:47808"
+
+    volumes:
+      # Persist certs across restarts (populated on first run)
+      - scada-data:/app/data
+
+    environment:
+      # Node identity
+      NODE_NAME:     ${NODE_NAME:-scada-node-01}
+      NODE_IP:       ${NODE_IP:-127.0.0.1}
+      NODE_PROTOCOL: SCADA
+
+      # Listeners
+      LISTEN_HOST:  0.0.0.0
+      MODBUS_PORT:  502
+      DNP3_PORT:    20000
+      BACNET_PORT:  47808
+
+      # Central server
+      SERVER_URL:  ${SERVER_URL:-http://host.docker.internal:8000}
+      NODE_REG:    ${NODE_REG:-}
+      GRPC_HOST:   ${GRPC_HOST:-host.docker.internal}
+      GRPC_PORT:   ${GRPC_PORT:-50051}
+
+      # Cert paths (inside the container volume)
+      CA_CERT_PATH:   /app/data/certs/ca.crt
+      NODE_CERT_PATH: /app/data/certs/node.crt
+      NODE_KEY_PATH:  /app/data/certs/node.key
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+    # Reach the host-side server on Linux where host.docker.internal isn't set
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  scada-data:
